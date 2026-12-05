@@ -1,0 +1,886 @@
+---
+title: "Exploring Medical Charges and Associated Factors"
+subtitle: "An Extended Statistical Modeling Analysis"
+author: "Acree Tejada"
+date: "2026-12-05"
+format:
+  html:
+    toc: true
+    number-sections: true
+    code-fold: true
+    embed-resources: true
+  pdf:
+    toc: true
+    number-sections: true
+    echo: false
+    geometry: margin=1in
+    fontsize: 11pt
+execute:
+  message: false
+editor: source
+---
+
+# Setup
+
+```{r}
+#| label: setup
+library(tidyverse)
+library(lmtest)
+library(sandwich)
+```
+
+# Introduction
+
+My interest in healthcare costs developed from my own experience with lacking health insurance and the economic challenges my family and I have faced. These experiences motivated me to better understand the factors associated with medical expenses and their potential financial implications for individuals and families.
+
+Originally developed for my Statistical Modeling course in Fall 2025, this project focused on region and number of children as explanatory variables. In December 2026, I revisited and expanded the analysis to apply additional statistical techniques, investigate potential confounding variables, and improve my understanding of regression modeling and statistical inference.
+
+# Research Questions
+
+## Original Research Questions
+
+1. Is geographic region associated with medical charges?
+2. Is the number of children associated with medical charges?
+3. Does the relationship between the number of children and medical charges differ by region?
+
+## Extended Research Questions
+
+4. How do age, sex, BMI, and smoking status contribute to explaining variability in medical charges?
+5. Do nonlinear relationships and interaction effects improve model fit?
+6. How does Gamma regression compare with log-transformed linear regression in predicting medical charges?
+
+# Data Description and Validation
+
+This analysis uses the Medical Cost Personal Datasets from Kaggle, containing 1,338 observations and seven variables related to individual medical charges, demographic characteristics, and health-related factors.
+
+## Variable Description
+
+| Variable | Type | Description |
+|---|---|---|
+| `charges` | Continuous | Individual medical expenses billed through health insurance ($) |
+| `age` | Numeric | Age of the primary beneficiary in years |
+| `sex` | Categorical | Recorded sex of the beneficiary |
+| `bmi` | Continuous | Body mass index (kg/m²) |
+| `children` | Discrete | Number of children covered by insurance or dependents |
+| `smoker` | Categorical | Smoking status (yes or no) |
+| `region` | Categorical | Residential region within the United States |
+
+The response variable is `charges`, while the remaining six variables serve as potential explanatory variables.
+
+## Data Validation
+
+An initial inspection of the dataset identified:
+
+- 1,338 observations and seven variables.
+- No missing values across any variable.
+- One duplicate row.
+- Medical charges ranging from approximately $1,122 to $63,770.
+
+The duplicate row was retained because there was insufficient information to determine whether it represented a duplicate individual or two individuals with identical recorded characteristics.
+
+**Data source:** [Medical Cost Personal Datasets — Kaggle](https://www.kaggle.com/datasets/mirichoi0218/insurance)
+
+```{r}
+#| label: data-validation
+insurance <- read_csv("insurance.csv")
+
+glimpse(insurance)
+dim(insurance)
+summary(insurance)
+
+colSums(is.na(insurance))
+
+sum(duplicated(insurance))
+```
+
+# Exploratory Data Analysis
+
+## Distribution of Medical Charges
+
+```{r}
+#| label: charges-distribution
+### Exploratory Data Analysis ###
+# Medical charge distribution #
+ggplot(insurance, aes(x = charges)) +
+  geom_histogram(bins = 30, fill = "steelblue",
+                 color = "white") +
+  labs(
+    title = "Distribution of Medical Charges",
+    x = "Medical Charges ($)",
+    y = "Frequency"
+  ) +
+  theme_minimal()
+```
+
+## Log-Transformed Medical Charges
+
+```{r}
+#| label: log-charges-distribution
+# log transformed medical charge distribution #
+ggplot(insurance, aes(x = log(charges))) +
+  geom_histogram(bins = 30, fill = "steelblue",
+                 color = "white") +
+  labs(
+    title = "Distribution of Log-Transformed Medical Charges",
+    x = "Log(Medical Charges)",
+    y = "Frequency"
+  ) +
+  theme_minimal()
+```
+
+## Medical Charges by Region
+
+```{r}
+#| label: charges-region
+# Box plot comparisions between region and medical charges #
+ggplot(insurance, aes(x = region, y = charges,
+                      fill = region)) +
+  geom_boxplot() +
+  labs(
+    title = "Medical Charges by Region",
+    x = "Region",
+    y = "Medical Charges ($)"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+## Medical Charges by Number of Children
+
+```{r}
+#| label: charges-children
+# 2nd explanatory variable: number of children (0-5)
+ggplot(insurance, aes(x = factor(children), y = charges)) +
+  geom_boxplot(fill = "steelblue") +
+  labs(
+    title = "Medical Charges by Number of Children",
+    x = "Number of Children",
+    y = "Medical Charges ($)"
+  ) +
+  theme_minimal()
+  
+  insurance |>
+  count(children)
+```
+
+## Region and Number of Children Together
+
+```{r}
+#| label: charges-region-children
+## Exploring Region and Children Together ##
+ggplot(insurance, aes(x = factor(children),
+                      y = charges)) +
+  geom_boxplot(fill = "steelblue") +
+  facet_wrap(~ region) +
+  labs(
+    title = "Medical Charges by Region and Number of Children",
+    x = "Number of Children",
+    y = "Medical Charges ($)"
+  ) +
+  theme_minimal()
+  
+  insurance |>
+  count(region, children)
+
+# Small sample sizes for families with 4-5 children lead to less robust estimates; 
+# Individual observations and outliers can have greater influence when the sample size is small like here.
+# Following up with regression models for potential interactions or sampling variability.
+```
+
+Medical charges exhibited a right-skewed distribution, which became more symmetric after logarithmic transformation. Regional distributions were relatively similar, while the relationship between the number of children and medical charges showed potential nonlinearity. Smaller sample sizes at higher child counts warranted cautious interpretation.
+
+# Original Statistical Models
+
+## Model 1 — Baseline Regression
+
+```{r}
+#| label: model-1
+#| fig-width: 10
+#| fig-height: 7
+## Baseline regression model ##
+model1 <- lm(charges ~ region, data = insurance)
+
+summary(model1)
+
+# Northwest has estimated mean charges around $989 lower than the NE.
+# None of the individual regional coefficients are statistically significant at p=0.05
+# 0.66% of the variability in medical charges.
+# F-test tells us the overall test is statistically significant even though none of the individual regional comparisons are significant.
+
+  
+par(mfrow = c(2, 2))
+plot(model1)
+par(mfrow = c(1, 1))
+  
+  
+```
+
+## Model 1 Log — Transformed Baseline
+
+```{r}
+#| label: model-1-log
+#| fig-width: 10
+#| fig-height: 7
+## Log Transformed baseline model ##
+model1_log <- lm(log(charges) ~ region,
+                 data = insurance)
+
+summary(model1_log)
+
+par(mfrow = c(2, 2))
+plot(model1_log)
+par(mfrow = c(1, 1))
+
+# Normality improved with slight divergence at the tail.
+# Transformation improved the constant variance assumption.
+# Can't compare log transformed R^2 with baseline R^2 because variability is explained on different response scales.
+```
+
+## Model 2 — Multiple Linear Regression
+
+```{r}
+#| label: model-2
+## Model 2: Multiple Linear Regression ##
+model2 <- lm(log(charges) ~ region + children,
+             data = insurance)
+
+summary(model2)
+100 * (exp(coef(model2)["children"]) - 1)
+anova(model1_log, model2)  
+
+# Children p-value is statistically significant (below 0.05).
+# For each child, the estimated mean of medical charges increase by about 13.29%, holding region constant.
+# Model 2 explains 2.99% of the variability in log-transformed medical charges. Improvement over Model1_log but overall explanatory power remains weak.
+# ANOVA tells us that the f-test provides us that adding children improves the model compared with using region alone. This doesn't guarentee better predictions on unseen data though.
+```
+
+### Regression Diagnostics
+
+```{r}
+#| label: model-2-diagnostics
+#| fig-width: 10
+#| fig-height: 7
+# Model 2 Diagnostics #
+par(mfrow = c(2, 2))
+plot(model2)
+par(mfrow = c(1, 1))
+
+plot(insurance$children, residuals(model2),
+     xlab = "Number of Children",
+     ylab = "Residuals",
+     main = "Residuals vs. Number of Children")
+
+abline(h = 0, col = "red")
+
+# Downward pattern towards 5 children families. This suggests that the model may be overestimating charges on the log scale for that group.
+# The vertical spread of residuals appears to decrease as the number of children increases. Potential heteroscedasticity.
+# Can't really assess normality here, better off with Q-Q plot for that.
+
+insurance |>
+  mutate(residual = residuals(model2)) |>
+  group_by(children) |>
+  summarise(
+    n = n(),
+    mean_residual = mean(residual),
+    sd_residual = sd(residual)
+  )
+# Model 2 may not capture the nonlinear relationship between children and medical charges/ Overestimates log-transformed charges for individuals with five children. Quadratic term later on perhaps.
+# Evidence of heteroscedasticity is shown with sd residuals going down constantly from 0 children families to 5.
+# 
+# Finally:
+# Model 2 normality improved.
+# Linearity violation perchance.
+# Constant variance violated.
+# Independence not established.
+```
+
+## Model 3 — Region and Children Interaction
+
+```{r}
+#| label: model-3
+## Model 3: Interaction terms ##
+model3 <- lm(log(charges) ~ region * children,
+             data = insurance)
+
+summary(model3)
+
+anova(model2, model3)
+# None of the interaction terms were statistically significant, insufficient evidence that the relationship between children and medical charges differs by region. 
+# R^2 increased from 0.02988 to 0.03180, adjusted R^2 decreased from 0.02697 ti 0.02671. 
+# F-test (p=0.4494) gives insufficient evidence that adding interaction terms improved the model. So model 2 is preferred for its simplicity and comparable explanatory power. 
+```
+
+## Model 4 — Quadratic Regression
+
+```{r}
+#| label: model-4
+## Model 4: Quadratic regression ##
+model4 <- lm(log(charges) ~ region + children + I(children^2),
+             data = insurance)
+
+summary(model4)
+
+anova(model2, model4)
+
+-coef(model4)["children"] /
+  (2 * coef(model4)["I(children^2)"]) 
+  
+# The quadratic term (p=0.00359) provides evidence of a nonlinear relationship between the number of children and medical charges.
+# The positive linear coef and negative quadratic coeff suggests that estimated medical charges initially increase with the number of children at a diminishing rate before eventually decreasing, holding region constant.
+# Both R^2 and R^2 adjusted increased.
+# The partial F-test supports choosing model 4 over model 2; still low overall explanatory power.
+# 
+# Holding region constant, model 4 predicts that the estimated mean medical charges:
+# - increase until about 3 children
+# - reach their maximum around 3 children
+# - decrease beyond 3 children
+```
+
+### Regression Diagnostics
+
+```{r}
+#| label: model-4-diagnostics
+#| fig-width: 10
+#| fig-height: 7
+# Model 4 diagnostics #
+par(mfrow = c(2, 2))
+plot(model4)
+par(mfrow = c(1, 1))
+
+insurance |>
+  mutate(residual = residuals(model4)) |>
+  group_by(children) |>
+  summarise(
+    n = n(),
+    mean_residual = mean(residual),
+    sd_residual = sd(residual)
+  )
+
+# The quadratic term improved linearity by reducing systematic patterns in the residuals.
+# Heteroscedasticity remained present, with residual variability decreasing as the number of children increased. 
+# Residual normality remains imperfect, particularly at both tails of the Q-Q plot.
+```
+
+# Robust Statistical Inference
+
+## Breusch–Pagan Test
+
+```{r}
+#| label: breusch-pagan
+# Testing for heteroscedasticity #
+
+# H0: The error variance is constant (homoscedasticity)
+# HA: The error variance is not constant (heteroscedasticity)
+bptest(model4)
+
+# Reject the null hypothesis of constant variance.
+# 
+```
+
+## HC3 Robust Standard Errors
+
+```{r}
+#| label: hc3-robust-errors
+# Heteroscedasticity-robust standard errors #
+
+coeftest(model4, vcov. = vcovHC(model4, type = "HC3"))
+
+# The Breusch-Pagan test confirmed heteroscedasticity in Model 4 (p < 2.2e-16).
+# HC3 robust standard errors adjusted statistical inference without altering the estimated regression coefficients.
+# The quadratic term and Southwest region remained statistically significant after accounting for heteroscedasticity.
+```
+
+## Robust Comparison of Models 2 and 3
+
+```{r}
+#| label: wald-model-2-3
+# Robust model comparison #
+waldtest(model2, model3,
+         vcov = function(x) vcovHC(x, type = "HC3"),
+         test = "F")
+
+# both tests provide insufficient evidence that adding interaction terms significantly improves the model.
+# Prefer Model 2 over 3
+```
+
+## Robust Comparison of Models 2 and 4
+
+```{r}
+#| label: wald-model-2-4
+# Robust comparison of models 2 and 4 #
+waldtest(model2, model4,
+         vcov = function(x) vcovHC(x, type = "HC3"),
+         test = "F")
+
+# The robust Wald test proved insufficient evidence for including interaction terms (p = 0.3648), supporting model 2 over model 3.
+# The quadratic term remained statistically significant under robust inference (p = 0.0001982), supporting model 4 over 2.
+# Model 4 is preferred for its improved explanatory power, better representation of nonlinearity, and statistically justified complexity.
+```
+
+Among the original four models, Model 4 was preferred because its quadratic term captured nonlinearity and remained statistically significant under HC3 robust inference. However, its limited explanatory power of 3.60% on the log-charges scale motivated further investigation of additional predictors.
+
+# Extended Statistical Analysis
+
+## Exploratory Analysis of Additional Predictors
+
+### Smoking Status
+
+```{r}
+#| label: eda-smoking
+# Expanding exploratory analysis #
+ggplot(insurance, aes(x = smoker, y = charges,
+                      fill = smoker)) +
+  geom_boxplot() +
+  labs(
+    title = "Medical Charges by Smoking Status",
+    x = "Smoking Status",
+    y = "Medical Charges ($)"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+# smoking status seems to be a strong explanatory variable so far.
+# Good amounts of variability.
+```
+
+### Age
+
+```{r}
+#| label: eda-age
+# Exploring Age #
+ggplot(insurance, aes(x = age, y = charges)) +
+  geom_point(alpha = 0.4, color = "steelblue") +
+  geom_smooth(method = "lm", se = TRUE) +
+  labs(
+    title = "Medical Charges by Age",
+    x = "Age",
+    y = "Medical Charges ($)"
+  ) +
+  theme_minimal()
+
+# Positive relationship; older individuals generally have higher medical charges.
+# Positive trend but the individual observations suggests a more complex relationship.
+# There are 3 separate bands: lower, middle, higher medical charges. Another variable may be influencing charges.
+```
+
+### Age and Smoking Status
+
+```{r}
+#| label: eda-age-smoking
+# Exploring Age and Smoking Status Together #
+ggplot(insurance, aes(x = age, y = charges,
+                      color = smoker)) +
+  geom_point(alpha = 0.5) +
+  geom_smooth(method = "lm", se = TRUE) +
+  labs(
+    title = "Medical Charges by Age and Smoking Status",
+    x = "Age",
+    y = "Medical Charges ($)",
+    color = "Smoker"
+  ) +
+  theme_minimal()
+
+# Smoking explains much of the separation.
+# Regression lines are rather parallel with smokers having higher estimated medical charges.
+# Don't need to include an interaction term since they're parallel slopes.
+```
+
+### BMI and Smoking Status
+
+```{r}
+#| label: eda-bmi-smoking
+# Exploring BMI and Smoking Status #
+ggplot(insurance, aes(x = bmi, y = charges,
+                      color = smoker)) +
+  geom_point(alpha = 0.5) +
+  geom_smooth(method = "lm", se = TRUE) +
+  labs(
+    title = "Medical Charges by BMI and Smoking Status",
+    x = "BMI",
+    y = "Medical Charges ($)",
+    color = "Smoker"
+  ) +
+  theme_minimal()
+
+# Nonsmokers BMI is relatively weak positive association with medical charges.
+# Smokers BMI has a stronger positive association with medical charges.
+# Different slopes suggest a potential nonlinear relationship (later).
+```
+
+### Sex
+
+```{r}
+#| label: eda-sex
+# Exploring Sex #
+ggplot(insurance, aes(x = sex, y = charges,
+                      fill = sex)) +
+  geom_boxplot() +
+  labs(
+    title = "Medical Charges by Sex",
+    x = "Sex",
+    y = "Medical Charges ($)"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+# Both groups have fairly similar medians.
+# Males have a larger interquartile range, with both groups contain substantial high-cost outliers. 
+# Sex does not seem to be a strong predictor on its own.
+```
+
+## Model 5 — Extended Multiple Regression
+
+```{r}
+#| label: model-5
+## Model 5: Extended multiple regression ##
+model5 <- lm(log(charges) ~ region + children +
+               I(children^2) + age + sex + bmi + smoker,
+             data = insurance)
+
+summary(model5)
+
+waldtest(model4, model5,
+         vcov = function(x) vcovHC(x, type = "HC3"),
+         test = "F")
+
+# Including age, sex, BMI, and smoking status greatly improved explanatory power, increasing R^2 from 0.03604 to 0.7686.
+# Children, it's quadratic term, and the southwest region remained statistically significant under conventional inference, although their coefficient magnitudes decrease.
+# Robust Wald test (p < 2.2e-16) supports including the additional predictors collectively.
+```
+
+### Regression Diagnostics
+
+```{r}
+#| label: model-5-diagnostics
+#| fig-width: 10
+#| fig-height: 7
+# Model 5 Diagnostics #
+par(mfrow = c(2, 2))
+plot(model5)
+par(mfrow = c(1, 1))
+
+bptest(model5)
+
+coeftest(model5, vcov. = vcovHC(model5, type = "HC3"))
+
+# Heteroscedasticity remains.
+# Despite improved explanatory power, model 5 shows nonlinearity, heteroscedasticity, and residual nonnormality.
+# The Breusch-Pagan test confirmed nonconstant variance, supporting the continued use of HC3 robust standard errors.
+# The quadratic term remains statistically significant after controlling for additional explanatory variables and accounting for heteroscedasticity. 
+```
+
+## Model 6 — BMI and Smoking Interaction
+
+```{r}
+#| label: model-6
+## BMI and Smoking Interaction ##
+model6 <- lm(log(charges) ~ region + children +
+               I(children^2) + age + sex + bmi * smoker,
+             data = insurance)
+
+summary(model6)
+
+waldtest(model5, model6,
+         vcov = function(x) vcovHC(x, type = "HC3"),
+         test = "F") 
+
+# The BMI x smoking interaction is statistically significant under robust inference.
+# BMI has a substantially stronger positive association with medical charges among smokers than nonsmokers.
+# Including the interaction improves R^2 and R^2 adjusted, supporting model 6 over model 5. 
+```
+
+### Regression Diagnostics
+
+```{r}
+#| label: model-6-diagnostics
+#| fig-width: 10
+#| fig-height: 7
+# Model 6 Diagnostics #
+par(mfrow = c(2, 2))
+plot(model6)
+par(mfrow = c(1, 1))
+
+bptest(model6)
+
+coeftest(model6, vcov. = vcovHC(model6, type = "HC3"))
+
+# Model 6 improves explanatory power but violated linearity, normality, and constant variance remain.
+# The quadratic term for children remains statistically significant under HC3 robust inference (p=0.02).
+# The BMI x smoking interaction remains statistically significant, supporting its inclusion.
+```
+
+## Model 7 — Quadratic Age Relationship
+
+```{r}
+#| label: model-7
+## Model 7: Quadratic Age Relationship ##
+model7 <- update(model6, . ~ . + I(age^2))
+
+summary(model7)
+
+waldtest(model6, model7,
+         vcov = function(x) vcovHC(x, type = "HC3"),
+         test = "F")
+
+# The quadratic term captures a nonlinear relationship between age and log-transformed medical charges.
+# Both R^2 and R^2 adjusted improved slightly after introducing the quadratic term.
+# The robust Wald test (p=0.004554) supports retaining the quadratic age term in model 7.
+```
+
+### Regression Diagnostics
+
+```{r}
+#| label: model-7-diagnostics
+#| fig-width: 10
+#| fig-height: 7
+# Model 7 Diagnostics #
+par(mfrow = c(2, 2))
+plot(model7)
+par(mfrow = c(1, 1))
+
+bptest(model7)
+
+coeftest(model7, vcov. = vcovHC(model7, type = "HC3"))
+
+# Adding the quadratic age term modestly improved explanatory power but did not resolve regression assumption violations.
+# The quadratic age term remains significant under HC3 robust inference.
+# The quadratic children term became statistically insignificant after accounting for age-related nonlinearity, suggesting that a simpler specification may be appropriate. 
+```
+
+## Model 8 — Model Simplification
+
+```{r}
+#| label: model-8
+## Model 8: Model Simplification ##
+model8 <- update(model7, . ~ . - I(children^2))
+
+summary(model8)
+
+waldtest(model8, model7,
+         vcov = function(x) vcovHC(x, type = "HC3"),
+         test = "F")
+
+# Removing children² resulted in a negligible decrease in explanatory power.
+# The robust Wald test provided insufficient evidence for retaining the quadratic children term.
+# Model 8 achieves comparable model fit with fewer parameters, making it preferable under the principle of parsimony.
+```
+
+## Model 9 — BMI Threshold Interaction
+
+```{r}
+#| label: model-9
+## Model 9: Investigating the BMI threshold ##
+model9 <- update(model8, . ~ . + I(bmi >= 30) * smoker)
+
+summary(model9)
+
+waldtest(model8, model9,
+         vcov = function(x) vcovHC(x, type = "HC3"),
+         test = "F")
+
+# The BMI threshold interaction suggests that the relationship between smoking status and medical charges changes around BMI 30.
+# Including the threshold terms improved both R² and adjusted R².
+# The robust Wald test supports Model 9 over Model 8, providing evidence that the additional complexity is justified.
+```
+
+### Regression Diagnostics
+
+```{r}
+#| label: model-9-diagnostics
+#| fig-width: 10
+#| fig-height: 7
+# Model 9 Diagnostics #
+par(mfrow = c(2, 2))
+plot(model9)
+par(mfrow = c(1, 1))
+
+bptest(model9)
+
+coeftest(model9, vcov. = vcovHC(model9, type = "HC3"))
+
+# Introducing the BMI threshold improved model fit but did not resolve the remaining regression assumption violations.
+# The BMI threshold × smoking interaction remained highly significant under HC3 robust inference.
+# Persistent residual patterns suggest that an alternative regression framework may be worth investigating.
+```
+
+Including age, sex, BMI, and smoking status substantially improved explanatory power. Further investigation revealed statistically significant interactions between BMI and smoking status, particularly around the BMI threshold of 30. The quadratic children term was eventually removed based on robust inference and model parsimony. Despite these improvements, systematic residual patterns remained.
+
+# Alternative Regression Framework
+
+## Model 10 — Gamma Generalized Linear Model
+
+```{r}
+#| label: model-10-gamma
+## Model 10: Generalized Linear Model ##
+model10 <- glm(
+  charges ~ region + children + age + I(age^2) +
+    sex + bmi * smoker + I(bmi >= 30) * smoker,
+  data = insurance,
+  family = Gamma(link = "log")
+)
+
+summary(model10)
+
+# Gamma regression was introduced as an alternative approach for modeling positive, right-skewed medical charges.
+# The BMI threshold × smoking interaction remained statistically significant under conventional Gamma regression inference (p = 0.000859).
+# Unlike Model 9, the quadratic age term was no longer statistically significant (p = 0.817608).
+```
+
+## Gamma Regression Diagnostics
+
+```{r}
+#| label: gamma-diagnostics
+# Gamma GLM Diagnostics #
+plot(fitted(model10),
+     residuals(model10, type = "pearson"),
+     xlab = "Fitted Medical Charges",
+     ylab = "Pearson Residuals",
+     main = "Gamma GLM: Residuals vs. Fitted")
+
+abline(h = 0, col = "red")
+
+# Gamma regression did not eliminate the systematic patterns observed in previous models.
+# Negative residuals at higher fitted values suggest potential overestimation of higher medical charges.
+# Unequal Pearson residual variability suggests that the Gamma distribution's variance assumptions may not adequately represent the data.
+```
+
+# Cross-Validation and Model Selection
+
+## Five-Fold Cross-Validation Setup
+
+```{r}
+#| label: cv-setup
+# Cross-validation Setup #
+set.seed(123)
+
+k <- 5
+
+folds <- sample(rep(1:k, length.out = nrow(insurance)))
+
+table(folds)
+```
+
+## Model Fitting and Out-of-Fold Predictions
+
+```{r}
+#| label: cv-predictions
+# Continuation
+cv_results <- tibble()
+
+for (i in 1:k) {
+
+  train <- insurance[folds != i, ]
+  test <- insurance[folds == i, ]
+
+  # Fit both models using training data
+  fit9 <- lm(formula(model9), data = train)
+
+  fit10 <- glm(formula(model10),
+               data = train,
+               family = Gamma(link = "log"))
+
+  # Model 9: Correct retransformation bias
+  smearing <- mean(exp(residuals(fit9)))
+
+  pred9 <- exp(predict(fit9, newdata = test)) * smearing
+
+  # Model 10: Predict directly in dollars
+  pred10 <- predict(fit10, newdata = test,
+                    type = "response")
+
+  # Store actual and predicted charges
+  cv_results <- bind_rows(
+    cv_results,
+    tibble(
+      fold = i,
+      actual = test$charges,
+      pred9 = pred9,
+      pred10 = pred10
+    )
+  )
+}
+
+head(cv_results)
+dim(cv_results)
+```
+
+## Predictive Performance: MAE and RMSE
+
+```{r}
+#| label: cv-metrics
+cv_results |>
+  summarise(
+    MAE_model9 = mean(abs(actual - pred9)),
+    MAE_model10 = mean(abs(actual - pred10)),
+    RMSE_model9 = sqrt(mean((actual - pred9)^2)),
+    RMSE_model10 = sqrt(mean((actual - pred10)^2))
+  )
+
+dim(cv_results)
+
+# Gamma regression reduced MAE by 17.54% and RMSE by 19.72% compared with Model 9 under five-fold cross-validation.
+# Model 10 demonstrated better predictive performance on the original dollar scale, including improved performance under a metric that penalizes large errors.
+# Despite persistent residual patterns and variance concerns, Model 10 is preferred for prediction among the models compared. Further independent validation would be necessary to establish generalizability.
+```
+
+The final two models were evaluated using five-fold cross-validation on the original dollar scale.
+
+| Metric | Model 9 — Log-Linear | Model 10 — Gamma GLM | Error Reduction |
+|---|---:|---:|---:|
+| MAE | $5,100.36 | $4,205.66 | 17.54% |
+| RMSE | $10,107.74 | $8,114.00 | 19.72% |
+
+Gamma regression was selected as the preferred predictive model among the two candidates, although diagnostic limitations and the need for independent validation remain.
+
+# Final Model Interpretation
+
+```{r}
+#| label: final-model
+## Final Model ##
+coeftest(model10,
+         vcov. = vcovHC(model10, type = "HC3"))
+
+100 * (exp(coef(model10)) - 1)
+
+# Holding all other predictors constant:
+# Each additional child is associated with approximately 9.06% higher estimated mean medical charges.
+# Individuals in the Southeast and Southwest have significantly lower estimated mean charges compared with the Northeast.
+
+# The number of children remained statistically significant after controlling for additional predictors, with each additional child associated with approximately 9.06% higher estimated mean medical charges.
+# Southeast and Southwest regions exhibited significantly lower estimated mean charges relative to the Northeast.
+# The BMI threshold × smoking interaction remained highly significant, suggesting that the relationship between BMI and medical charges differs by smoking status.
+```
+
+After controlling for additional explanatory variables, each additional child was associated with approximately 9.06% higher estimated mean medical charges. The Southeast and Southwest exhibited estimated mean charges 13.31% and 14.41% lower than the Northeast, respectively. The BMI threshold and smoking interaction also remained statistically significant under robust inference.
+
+These findings represent statistical associations rather than causal relationships.
+
+# Conclusion
+
+This analysis initially explored the relationship between region, number of children, and medical charges. While these variables alone explained little variability, expanding the analysis to include age, sex, BMI, and smoking status substantially improved explanatory power.
+
+After developing and evaluating multiple regression models, Gamma regression was selected as the preferred predictive approach among the final two candidates. Through five-fold cross-validation, it achieved a 17.54% reduction in MAE and a 19.72% reduction in RMSE compared with the log-transformed linear regression model.
+
+The final model found that each additional child was associated with approximately 9.06% higher estimated mean medical charges, holding other variables constant. The Southeast and Southwest regions also exhibited significantly lower estimated mean charges compared with the Northeast. Additionally, the interaction between smoking status and the BMI threshold demonstrated the importance of examining relationships between explanatory variables rather than considering them independently.
+
+This analysis reinforced the importance of model diagnostics, statistical inference, model parsimony, and accounting for potential confounding variables when drawing conclusions.
+
+The robust comparison of Models 2 and 3 provided insufficient evidence that the relationship between the number of children and medical charges differed by region (p = 0.3648).
+
+# Limitations and Future Work
+
+- The observational nature of the dataset prevents causal conclusions.
+- Systematic residual patterns and concerns regarding nonconstant variance remained unresolved.
+- Robust standard errors improved statistical inference but did not resolve underlying model specification issues.
+- Small sample sizes for individuals with four or five children limited the reliability of conclusions for these groups.
+- Cross-validation provided an internal comparison of predictive performance but did not constitute independent external validation.
+- Model selection and threshold identification were informed by the same dataset, making the findings exploratory.
+
+Future research could incorporate socioeconomic and demographic variables such as income, race, ethnicity, citizenship status, and more detailed geographic information to better investigate healthcare disparities. Particular attention should be given to data representativeness, ethical interpretation, and potential statistical bias.
+
+
+# Citations/References
+
+Medical Cost Personal Datasets --Kaggle https://www.kaggle.com/datasets/mirichoi0218/insurance 
+
+ChatGPT (word structuring/clarification).
