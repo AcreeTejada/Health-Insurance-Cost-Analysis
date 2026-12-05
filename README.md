@@ -68,7 +68,7 @@ Gamma regression demonstrated stronger predictive performance than the final log
 |---|---|
 | `insurance.csv` | Dataset used throughout the analysis |
 | `original_analysis.qmd` | Original 2025 statistical analysis |
-| `original_report.pdf` | Original course report |
+| `original-report.pdf` | Original course report |
 | `revised_analysis.qmd` | Extended and reproducible statistical analysis |
 | `revised_analysis.html` | Interactive statistical report |
 | `revised_analysis.pdf` | Downloadable revised report |
