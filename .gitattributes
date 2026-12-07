@@ -1,2 +1,2 @@
-*.qmd linguist-language=R linguist-detectable=true
-revised_analysis.html linguist-generated=true
+*.qmd linguist-language=R linguist-detectable=true linguist-documentation=false
+*.html linguist-generated=true linguist-detectable=false
